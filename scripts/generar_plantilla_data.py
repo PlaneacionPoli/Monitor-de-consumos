@@ -1,9 +1,9 @@
 """
 Plantilla de datos versionable: plantillas/Plantilla_Data.xlsx
 
-Muestra, sin ningun dato real, la estructura que consume el dashboard (hoja Base: una fila por
+Plantilla EN BLANCO (solo encabezados y formato, sin filas): la estructura que consume el dashboard (hoja Base: una fila por
 factura, esquema de validacion_*.xlsx) y la que produce el prorrateo (hojas Prorrateo y
-Prorrateo detalle). Las filas de ejemplo son ficticias. data/ sigue fuera de git.
+Prorrateo detalle). data/ sigue fuera de git: los datos reales no viajan con el push y se incluyen a mano en data/.
 
 Uso: python scripts/generar_plantilla_data.py
 """
@@ -35,7 +35,7 @@ NOTAS = [
     ("Plantilla de datos · Monitor de Consumos Ambientales", ""),
     ("Hoja Base", "Una fila por factura. periodo_inicio/periodo_fin salen del cuerpo de la factura (nunca de la fecha de recepción)."),
     ("Hojas Prorrateo", "Un recibo de varios meses se reparte en partes iguales entre los meses que más días cubre (1/1 a 2/3 → enero y febrero)."),
-    ("Datos reales", "Viven en data/ (fuera de git). Esta plantilla solo trae filas ficticias."),
+    ("Datos reales", "No viajan con el push: data/ está fuera de git y se incluye a mano. Esta plantilla está en blanco (solo encabezados)."),
 ]
 
 
@@ -57,6 +57,8 @@ def main():
     for c in ("periodo_inicio", "periodo_fin"):
         base[c] = pd.to_datetime(base[c])
     reparto = repartir(base)
+    mensual = resumen_mensual(reparto).iloc[0:0]      # solo encabezados
+    base, reparto = base.iloc[0:0], reparto.iloc[0:0]
     salida = os.path.join(BASE, "plantillas", "Plantilla_Data.xlsx")
     os.makedirs(os.path.dirname(salida), exist_ok=True)
     with pd.ExcelWriter(salida, engine="openpyxl") as w:
@@ -65,9 +67,9 @@ def main():
         base[CAMPOS].to_excel(w, sheet_name="Base", index=False)
         dar_formato(w.sheets["Base"], [11, 12, 18, 12, 11, 13, 13, 7, 10, 11, 8, 13, 20, 9, 9, 18],
                     [None] * 5 + ["yyyy-mm-dd"] * 2 + [None, None, "#,##0.0", None, '"$" #,##0', None, None, None, None], len(base))
-        resumen_mensual(reparto).to_excel(w, sheet_name="Prorrateo", index=False)
+        mensual.to_excel(w, sheet_name="Prorrateo", index=False)
         dar_formato(w.sheets["Prorrateo"], [10, 8, 10, 16, 20, 12], [None, None, "#,##0", "#,##0.0", "#,##0.0", "#,##0.0"],
-                    len(resumen_mensual(reparto)))
+                    len(mensual))
         reparto.to_excel(w, sheet_name="Prorrateo detalle", index=False)
         dar_formato(w.sheets["Prorrateo detalle"], [10, 8, 18, 10, 12, 12, 16, 13, 13, 10, 14, 14, 18],
                     [None] * 7 + ["yyyy-mm-dd"] * 2 + [None, "#,##0.0", "#,##0.0", None], len(reparto))
