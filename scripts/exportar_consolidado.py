@@ -3,7 +3,7 @@ Libro final legible: data/outputs/Consumos_Consolidado.xlsx
 
 Toma la validacion vigente (03_validacion) y las alertas (04_alertas) y los presenta
 con encabezados en español, sede identificada, formato de marca Poli y hojas:
-Resumen, Base, Atipicos, Cola de revision, Faltantes.
+Resumen, Base, Atipicos, Cola de revision, Faltantes, Prorrateo (mensual y detalle).
 
 Uso: python scripts/exportar_consolidado.py
 """
@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 from src.utils import rutas  # noqa: E402
+from src.processor.prorrateo import repartir, resumen_mensual  # noqa: E402
 from src.utils.sedes import completar_sede_por_cuenta  # noqa: E402
 
 AZUL, CIAN, CLARO = "263A58", "22B2DE", "EAF6FB"
@@ -213,9 +214,20 @@ def main():
                 "detalle": "Detalle"})
             f.to_excel(w, sheet_name="Faltantes", index=False)
             dar_formato(w.sheets["Faltantes"], [12, 24, 20, 12, 26, 16, 8, 16, 50], [None] * 9, len(f))
+        reparto = repartir(base)
+        if reparto.empty:
+            pd.DataFrame({"Información": ["Sin facturas para prorratear."]}).to_excel(w, sheet_name="Prorrateo", index=False)
+        else:
+            mensual = resumen_mensual(reparto)
+            mensual.to_excel(w, sheet_name="Prorrateo", index=False)
+            dar_formato(w.sheets["Prorrateo"], [10, 8, 10, 16, 20, 12], [None, None, "#,##0", "#,##0.0", "#,##0.0", "#,##0.0"], len(mensual))
+            det = reparto.sort_values(["Mes", "Unidad", "Sede", "Factura"])
+            det.to_excel(w, sheet_name="Prorrateo detalle", index=False)
+            dar_formato(w.sheets["Prorrateo detalle"], [10, 8, 24, 14, 12, 18, 20, 13, 13, 10, 14, 14, 44],
+                        [None, None, None, None, None, None, None, "yyyy-mm-dd", "yyyy-mm-dd", None, "#,##0.0", "#,##0.0", None], len(det))
         resumen(w, base, os.path.basename(ruta_val), len(faltantes))
     print(f"Libro final: {salida}")
-    print(f"Hojas: Resumen, Base ({len(base)}), Atipicos ({len(atip)}), Por revisar ({len(por_revisar)}), "
+    print(f"Hojas: Resumen, Prorrateo, Base ({len(base)}), Atipicos ({len(atip)}), Por revisar ({len(por_revisar)}), "
           f"Faltantes ({len(faltantes)})")
     return 0
 
