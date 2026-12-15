@@ -10,6 +10,7 @@
   const $ = (id) => document.getElementById(id);
   const TODOS = "(todos)";
   const fmt = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+  const fmt1 = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const fmtPct = (v) => `${(v * 100).toFixed(0)} %`;
   const fmtMoneda = new Intl.NumberFormat("es-CO", {
     style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -762,8 +763,24 @@
   };
   const mesesCubiertos = (r) => {
     const n = Math.max(1, r.bimestral ? 2 : Math.round((Number(r.dias) || 30) / 30));
-    return Array.from({ length: n }, (_, i) => mesAnterior(r.ymes, n - 1 - i));
+    const porFechas = n > 1 ? mesesPorFechas(r, n) : null;
+    return porFechas || Array.from({ length: n }, (_, i) => mesAnterior(r.ymes, n - 1 - i));
   };
+  // Meses de un recibo de varios meses segun sus fechas reales: de los meses que toca el periodo
+  // se eligen los n con mas dias dentro del periodo (1/1 a 2/3 -> enero y febrero, no febrero y marzo,
+  // porque marzo solo aporta 2 dias). Si faltan fechas validas devuelve null (se usa el mes de fin).
+  function mesesPorFechas(r, n) {
+    const ini = new Date(String(r.periodo_inicio).slice(0, 10) + "T00:00:00Z");
+    const fin = new Date(String(r.periodo_fin).slice(0, 10) + "T00:00:00Z");
+    if (isNaN(ini) || isNaN(fin) || fin < ini) return null;
+    const dias = {};
+    for (let d = new Date(ini); d <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
+      const ym = d.toISOString().slice(0, 7);
+      dias[ym] = (dias[ym] || 0) + 1;
+    }
+    const elegidos = Object.keys(dias).sort((a, b) => dias[b] - dias[a] || a.localeCompare(b)).slice(0, n);
+    return elegidos.length === n ? elegidos.sort() : null;
+  }
 
   // Una entrada por (factura, mes que cubre) con su aporte en partes iguales.
   function repartoPorMes(filas) {
@@ -836,12 +853,12 @@
         const td = document.createElement("td");
         const v = por[m];
         if (v) {
-          td.textContent = fmt.format(Math.round(v));
+          td.textContent = fmt1.format(v);
           if (reparte) { td.className = "rep"; td.title = `Factura de ${reparte} meses repartida en partes iguales`; }
         }
         tr.appendChild(td);
       });
-      tr.appendChild(el("td", fmt.format(Math.round(total(por)))));
+      tr.appendChild(el("td", fmt1.format(total(por))));
     };
     const fila = (nivel, clave, etiqueta, por, opciones = {}) => {
       const tr = document.createElement("tr");
@@ -934,26 +951,58 @@
   const xml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
   const colXlsx = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + (i % 26));
+  // Formato: encabezado azul Poli con texto blanco, ancho de columna segun el contenido, primera fila
+  // inmovilizada, filtros, miles con separador y un decimal en los numeros no enteros.
+  const ESTILO = { ENCABEZADO: 1, ENTERO: 2, DECIMAL: 3 };
   function hojaXlsx(filas) {
-    const cuerpo = filas.map((fila, i) => `<row r="${i + 1}">` + fila.map((v, j) => {
+    const ncols = filas.reduce((m, f) => Math.max(m, f.length), 0);
+    const anchos = Array.from({ length: ncols }, (_, j) => {
+      const mayor = filas.slice(0, 500).reduce((m, f) => {
+        const v = f[j];
+        const largo = typeof v === "number" ? String(Math.round(v)).length + 4 : String(v ?? "").length;
+        return Math.max(m, largo);
+      }, 0);
+      return Math.min(60, Math.max(10, mayor + 2));
+    });
+    const cuerpo = filas.map((fila, i) => `<row r="${i + 1}"${i === 0 ? ' ht="30" customHeight="1"' : ""}>` + fila.map((v, j) => {
       const ref = colXlsx(j) + (i + 1);
-      if (v === null || v === undefined || v === "") return "";
-      if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
-      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;   // texto: nunca se evalua como formula
+      if (v === null || v === undefined || v === "") return i === 0 ? `<c r="${ref}" s="${ESTILO.ENCABEZADO}"/>` : "";
+      if (typeof v === "number" && Number.isFinite(v))
+        return `<c r="${ref}" s="${Number.isInteger(v) ? ESTILO.ENTERO : ESTILO.DECIMAL}"><v>${v}</v></c>`;
+      return `<c r="${ref}"${i === 0 ? ` s="${ESTILO.ENCABEZADO}"` : ""} t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;   // texto: nunca se evalua como formula
     }).join("") + "</row>").join("");
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${cuerpo}</sheetData></worksheet>`;
+    const ultima = colXlsx(Math.max(0, ncols - 1)) + Math.max(1, filas.length);
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<sheetPr><tabColor rgb="FF22B2DE"/></sheetPr>' +
+      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      "<cols>" + anchos.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("") + "</cols>" +
+      `<sheetData>${cuerpo}</sheetData><autoFilter ref="A1:${ultima}"/></worksheet>`;
   }
+  const ESTILOS_XLSX = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.0"/></numFmts>' +
+    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF263A58"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   function libroXlsx(hojas) {   // hojas: [[nombre, filas]]
     const cab = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
     const rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     return zipSinCompresion([
-      { nombre: "[Content_Types].xml", texto: `${cab}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+      { nombre: "[Content_Types].xml", texto: `${cab}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
         hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") + "</Types>" },
       { nombre: "_rels/.rels", texto: `${cab}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rels}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
       { nombre: "xl/workbook.xml", texto: `${cab}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${rels}"><sheets>` +
         hojas.map(([n], i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") + "</sheets></workbook>" },
       { nombre: "xl/_rels/workbook.xml.rels", texto: `${cab}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-        hojas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rels}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("") + "</Relationships>" },
+        hojas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rels}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("") +
+        `<Relationship Id="rId${hojas.length + 1}" Type="${rels}/styles" Target="styles.xml"/></Relationships>` },
+      { nombre: "xl/styles.xml", texto: ESTILOS_XLSX },
       ...hojas.map(([, filas], i) => ({ nombre: `xl/worksheets/sheet${i + 1}.xml`, texto: hojaXlsx(filas) })),
     ]);
   }
@@ -966,10 +1015,10 @@
     ["kWh", "m3"].forEach((unidad) => {
       const reparto = repartoPorMes(filasProrrateo(unidad));
       resumenPorMes(reparto).forEach((x) => resumen.push([x.mes, unidad === "kWh" ? "kWh" : "m³", x.nFacturas,
-        Math.round(x.propio * 100) / 100, Math.round(x.repartido * 100) / 100, Math.round(x.total * 100) / 100]));
+        Math.round(x.propio * 10) / 10, Math.round(x.repartido * 10) / 10, Math.round(x.total * 10) / 10]));
       reparto.sort((a, b) => a.mes.localeCompare(b.mes) || b.aporte - a.aporte).forEach((x) => detalle.push([
         x.mes, unidad === "kWh" ? "kWh" : "m³", x.r.ciudad, x.r.sede, x.r.prestador, x.r.servicio, x.r.factura, x.r.cuenta,
-        x.r.periodo_inicio, x.r.periodo_fin, x.n, Number(x.r.consumo) || 0, Math.round(x.aporte * 100) / 100,
+        x.r.periodo_inicio, x.r.periodo_fin, x.n, Number(x.r.consumo) || 0, Math.round(x.aporte * 10) / 10,
         Number(x.r.valor) || 0, etiquetaEstado(x.r.estado), x.r.archivo]));
     });
     const url = URL.createObjectURL(libroXlsx([["Resumen mensual", resumen], ["Detalle facturas", detalle]]));
@@ -1611,21 +1660,16 @@
     if (!$("detalle").open) $("detalle").showModal();
   }
 
-  // ---------- CSV ----------
-  function celdaCsv(v) {
-    let s = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;   // evita formulas en Excel (datos no confiables)
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }
+  // ---------- Excel de la tabla de facturas ----------
   function descargar() {
     const filas = buscar(filtradas(false), $("buscar").value);
     const cols = ["sede", "prestador", "servicio", "factura", "cuenta", "periodo_inicio",
       "periodo_fin", "bimestral", "consumo", "unidad", "valor", "valor_servicio", "valor_aseo", "estado", "sentido", "severidad", "detalle", "archivo"];
-    const csv = [cols.join(",")].concat(filas.map((r) => cols.map((c) => celdaCsv(r[c])).join(","))).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+    const datos = filas.map((r) => cols.map((c) => (c === "bimestral" ? (r[c] ? "Sí" : "No") : r[c])));
+    const url = URL.createObjectURL(libroXlsx([["Facturas", [cols].concat(datos)]]));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "consumos_filtrados.csv";
+    a.download = "consumos_filtrados.xlsx";
     a.click();
     URL.revokeObjectURL(url);
   }
