@@ -30,8 +30,14 @@ def test_pagina_marca_activa_la_ruta():
 
 def test_lista_vacia_deshabilita_continuar():
     m = _cargar_app()
-    _, continuar_off, quitar_off = m.lista([])
+    _, continuar_off, quitar_off = m.lista([], "")
     assert continuar_off and quitar_off
+
+
+def test_ruta_escrita_habilita_continuar():
+    m = _cargar_app()
+    _, continuar_off, quitar_off = m.lista([], r"C:\Facturas")
+    assert not continuar_off and quitar_off
 
 
 def test_dibujar_muestra_solo_el_panel_del_paso():
