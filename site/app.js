@@ -753,6 +753,7 @@
   // ---------- consumo mensual prorrateado (tabla + Excel) ----------
   // Un recibo de varios meses (dias ~60) se reparte en partes iguales entre los meses que cubre,
   // terminando en su mes de referencia (ymes = mes de fin del periodo). Un recibo normal cae entero en su mes.
+  // Excepcion: las facturas de EPM nunca se dividen; el valor completo va al mes de cierre.
   // Respeta todos los filtros. Tabla por mes; al elegir un mes se listan las facturas que lo componen.
   let unidadProrrateo = "kWh";
   const mesAnterior = (ym, k) => {
@@ -762,6 +763,7 @@
     return `${a}-${String(m).padStart(2, "0")}`;
   };
   const mesesCubiertos = (r) => {
+    if (/^epm$/i.test(String(r.prestador || "").trim())) return [r.ymes];   // EPM no se divide: todo el valor va al mes de cierre
     const n = Math.max(1, r.bimestral ? 2 : Math.round((Number(r.dias) || 30) / 30));
     const porFechas = n > 1 ? mesesPorFechas(r, n) : null;
     return porFechas || Array.from({ length: n }, (_, i) => mesAnterior(r.ymes, n - 1 - i));
