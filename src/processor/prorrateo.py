@@ -7,6 +7,8 @@ Los meses se toman de las fechas reales del periodo: de los meses que toca el re
 los n con mas dias dentro del periodo (1/1 a 2/3 -> enero y febrero, no febrero y marzo).
 Sin fechas validas se cuenta hacia atras desde el mes de fin (`ymes`).
 
+Excepcion: las facturas de EPM no se dividen; el valor completo va al mes de cierre (ymes).
+
 Uso: from src.processor.prorrateo import repartir
 """
 import math
@@ -21,7 +23,9 @@ def _mes_atras(ym: str, k: int) -> str:
 
 
 def meses_cubiertos(r) -> list[str]:
-    """Meses (YYYY-MM, ascendente) que cubre una factura."""
+    """Meses (YYYY-MM, ascendente) que cubre una factura. EPM no se divide: solo el mes de cierre."""
+    if str(r.get("prestador", "")).strip().upper() == "EPM":
+        return [r["ymes"]]
     dias = r.get("dias")
     n = 2 if bool(r.get("bimestral")) else max(1, math.floor((float(dias) if pd.notna(dias) else 30) / 30 + 0.5))
     if n > 1:

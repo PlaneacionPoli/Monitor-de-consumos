@@ -408,3 +408,11 @@ def test_epm_autogenerador_y_agua_con_lectura_anomala():
     assert extraer_datos_epm(agua, "agua.pdf")["consumo_m3"] == 45.5
     vacia = "Total Energía\n$ 25,61\nPeriodo Facturado del 20 jun al 21 jul (32 días)\nconsumo\n 0kWh\n"
     assert not extraer_datos_epm(vacia, "v.pdf").get("consumo_kwh")
+
+
+def test_prorrateo_epm_no_se_divide():
+    import pandas as pd
+    from src.processor.prorrateo import meses_cubiertos
+    base = dict(periodo_inicio="2026-01-01", periodo_fin="2026-03-02", dias=61, bimestral=False, ymes="2026-03")
+    assert meses_cubiertos({**base, "prestador": "EPM"}) == ["2026-03"]
+    assert meses_cubiertos({**base, "prestador": "EAAB"}) == ["2026-01", "2026-02"]
