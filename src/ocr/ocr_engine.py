@@ -73,10 +73,7 @@ class OCREngine:
                     texto_completo.append(texto_directo)
                 else:
                     logger.info(f"Página {i + 1}: sin texto directo, usando OCR")
-                    mat = fitz.Matrix(2.0, 2.0)
-                    pix = pagina.get_pixmap(matrix=mat)
-                    img_bytes = pix.tobytes("png")
-                    imagen = Image.open(io.BytesIO(img_bytes))
+                    imagen = self._imagen_de_pagina(doc, pagina)
                     texto_pagina = self._procesar_imagen_pil(imagen)
                     texto_completo.append(texto_pagina)
 
@@ -86,6 +83,24 @@ class OCREngine:
         except Exception as e:
             logger.error(f"Error al procesar PDF: {str(e)}")
             raise
+
+    @staticmethod
+    def _imagen_de_pagina(doc, pagina) -> Image.Image:
+        """Imagen de una pagina escaneada a la mayor resolucion disponible.
+
+        Si la pagina es una sola imagen incrustada (escaner/foto) se usa la imagen original, sin
+        remuestrear; si no, se renderiza a 300 ppp (el render a 144 ppp de antes perdia la letra pequena).
+        """
+        imagenes = pagina.get_images(full=True)
+        if len(imagenes) == 1:
+            try:
+                pix = fitz.Pixmap(doc, imagenes[0][0])
+                if pix.n - pix.alpha >= 4:           # CMYK -> RGB
+                    pix = fitz.Pixmap(fitz.csRGB, pix)
+                return Image.open(io.BytesIO(pix.tobytes("png")))
+            except Exception as e:               # mascara, formato raro: se renderiza
+                logger.warning(f"Imagen incrustada no usable ({e}); se renderiza la pagina")
+        return Image.open(io.BytesIO(pagina.get_pixmap(matrix=fitz.Matrix(300 / 72, 300 / 72)).tobytes("png")))
 
     def _procesar_imagen(self, ruta_imagen: str) -> str:
         """Procesa una imagen directamente"""
@@ -109,26 +124,20 @@ class OCREngine:
         return texto
 
     def _preprocesar_imagen(self, imagen: Image.Image) -> Image.Image:
-        """Preprocesa la imagen para mejorar el OCR"""
-        escala = self.preprocesamiento.get('escala', 1.5)
-        threshold = self.preprocesamiento.get('threshold_gris', 128)
+        """Escala de grises + contraste local (CLAHE), sin binarizar.
 
-        ancho, alto = imagen.size
-        nuevo_ancho = int(ancho * escala)
-        nuevo_alto = int(alto * escala)
-        imagen = imagen.resize((nuevo_ancho, nuevo_alto), Image.Resampling.LANCZOS)
-
+        Un umbral fijo con dilatacion borra el texto claro sobre fondos de color (facturas de Enel,
+        Air-e, etc.); Tesseract binariza mejor por dentro. Solo se amplia si la imagen es pequena.
+        """
         if imagen.mode != 'L':
             imagen = imagen.convert('L')
-
-        img_array = np.array(imagen)
-        _, imagen_bin = cv2.threshold(img_array, threshold, 255, cv2.THRESH_BINARY)
-
-        kernel_size = self.preprocesamiento.get('kernel_size', [3, 3])
-        kernel = np.ones(kernel_size, np.uint8)
-        imagen_bin = cv2.dilate(imagen_bin, kernel, iterations=1)
-
-        return Image.fromarray(imagen_bin)
+        gris = np.array(imagen)
+        ancho = gris.shape[1]
+        escala = self.preprocesamiento.get('escala') or (2000 / ancho if ancho < 1600 else 1.0)
+        if abs(escala - 1.0) > 0.01:
+            gris = cv2.resize(gris, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)
+        gris = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gris)
+        return Image.fromarray(gris)
 
     def extraer_datos(self, ruta_archivo: str) -> Dict[str, Any]:
         """
@@ -163,9 +172,7 @@ if __name__ == "__main__":
         'idioma': 'spa',
         'config_tesseract': '--psm 6 --oem 3',
         'preprocesamiento': {
-            'escala': 1.5,
-            'threshold_gris': 128,
-            'kernel_size': [3, 3]
+            'escala': None
         }
     }
 

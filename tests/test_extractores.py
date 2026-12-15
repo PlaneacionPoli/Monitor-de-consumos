@@ -360,3 +360,17 @@ def test_emcali_consumo_estimado_con_observacion():
     assert energia["consumo_kwh"] == 1079.0
     assert energia["consumo_estimado"] is True
     assert "342" in energia["_pendiente_visual"]
+
+
+def test_enel_escaneada_por_ocr():
+    """Texto tipico de OCR de un documento equivalente escaneado: periodo partido en dos renglones."""
+    from src.extractor.prestadores_bogota import extraer_enel
+    texto = ("DOCUMENTO EQUIVALENTE ELECTRÓNICO No. 388111339:3\nNo- Medidor: 10004512\n"
+             "o Periodo Facturado: DE DESCUENTO\n| — Del 13 FEB/2026\n"
+             "¡Este mes tuvimos acceso! e, 1 al 13 MAR/2026 En la compra\n"
+             "mes actual:- 46170 KkWh consumimos._Este- se calcula\n"
+             "(415)7707209912505(8020)01762835893881113393(3900)0032336460\n")
+    d = extraer_enel(texto, "2. FEBRERO.2026.pdf")
+    assert (d["periodo_inicio"], d["periodo_fin"]) == ("2026-02-13", "2026-03-13")
+    assert d["consumo_kwh"] == 46170.0 and d["no_medidor"] == "10004512"
+    assert d["valor_factura"] == 32336460.0

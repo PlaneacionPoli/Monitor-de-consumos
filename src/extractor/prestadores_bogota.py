@@ -172,7 +172,7 @@ def _extraer_enel_equivalente(texto: str, nombre_archivo: str = "") -> Dict[str,
         texto, r"DOCUMENTO EQUIVALENTE ELECTRONICO No\.\s*([\d\-]+)")
     datos["no_cuenta"] = _buscar(texto, r"No\. Cuenta\s*([\d\-]+)")
     datos["no_medidor"] = _buscar(
-        texto, [r"No\. Medidor:\s*(\d+)", r"MEDIDOR NO:\s*(\d+)"])
+        texto, [r"No[\.\-]?\s*Medidor:\s*(\d+)", r"MEDIDOR NO:\s*(\d+)"])
     direccion = _buscar(texto, r"POLITECNICO GRAN[A-Z ]*COL[A-Z]*\s*\n(.+)")
     if not direccion:
         direccion = _buscar(
@@ -235,6 +235,13 @@ def _extraer_enel_equivalente(texto: str, nombre_archivo: str = "") -> Dict[str,
         if periodo2:
             datos["periodo_inicio"] = _parse_fecha_enel_b(periodo2.group(1))
             datos["periodo_fin"] = _parse_fecha_enel_b(periodo2.group(2))
+    if not datos.get("periodo_inicio"):
+        # Facturas escaneadas (OCR): "Del 13 FEB/2026" y "al 13 MAR/2026" quedan en renglones distintos.
+        ini = re.search(r"\bDel\s*(\d{1,2} ?[A-Z]{3} ?/ ?\d{4})", texto, re.IGNORECASE)
+        fin = re.search(r"\bal\s*(\d{1,2} ?[A-Z]{3} ?/ ?\d{4})", texto[ini.end():] if ini else "", re.IGNORECASE)
+        if ini and fin:
+            datos["periodo_inicio"] = _parse_fecha_enel_b(ini.group(1))
+            datos["periodo_fin"] = _parse_fecha_enel_b(fin.group(1))
     if not datos.get("fecha_pago"):
         pago2 = re.search(
             r"(\d{1,2} [A-Z]{3} /\d{4})\s*\n\$([\d\.,]+)", texto)
@@ -248,6 +255,13 @@ def _extraer_enel_equivalente(texto: str, nombre_archivo: str = "") -> Dict[str,
             candidatos = re.findall(r"[\d\.,]+", sencilla.group(1).replace("|", " "))
             if candidatos:
                 datos["consumo_kwh"] = _parse_moneda(candidatos[-1])
+    if not datos.get("consumo_kwh"):
+        # OCR: "mes actual: 46170 kWh consumimos" (cuadro Comportamiento del consumo)
+        oc = re.search(r"(\d[\d\.,]{2,})\s*[kK]{1,2}[wW]h\s*consum", texto)
+        if oc:
+            datos["consumo_kwh"] = _parse_moneda(oc.group(1))
+    if not datos.get("dias_facturados"):
+        datos["dias_facturados"] = _buscar(texto, r"(\d{2})\s*d[ií]as")
     return datos
 
 
