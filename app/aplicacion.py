@@ -286,36 +286,56 @@ def seleccionar(_c, _a, _r, _q, ruta_manual, sel):
 
 
 @app.callback(Output("lista-seleccion", "children"), Output("btn-continuar", "disabled"),
-              Output("btn-quitar", "disabled"), Input("st-sel", "data"))
-def lista(sel):
+              Output("btn-quitar", "disabled"), Input("st-sel", "data"), Input("in-ruta", "value"))
+def lista(sel, ruta_escrita):
     sel = sel or []
+    hay_ruta = bool((ruta_escrita or "").strip())
     items = [html.Li([icono("carpeta" if os.path.isdir(r) else "archivo"), r]) for r in sel]
     return (html.Ul(items, className="seleccion") if items else
-            html.P("Todavía no has elegido nada.", className="suave pequeno"), not sel, not sel)
+            html.P("Todavía no has elegido nada.", className="suave pequeno"), not (sel or hay_ruta), not sel)
 
 
 @app.callback(Output("st-paso", "data"), Output("st-plan", "data"),
               Output("st-sel", "data", allow_duplicate=True),
               Output("st-res", "data", allow_duplicate=True), Output("st-final", "data", allow_duplicate=True),
+              Output("msg-seleccion", "children", allow_duplicate=True),
               Input("btn-continuar", "n_clicks"), Input("btn-atras", "n_clicks"),
               Input("btn-procesar", "n_clicks"), Input("btn-nuevo", "n_clicks"),
-              State("st-sel", "data"), State("chk-forzar", "value"), prevent_initial_call=True)
-def flujo(_c, _a, _p, _n, sel, forzar):
+              State("st-sel", "data"), State("chk-forzar", "value"), State("in-ruta", "value"),
+              prevent_initial_call=True)
+def flujo(_c, _a, _p, _n, sel, forzar, ruta_escrita):
     quien = ctx.triggered_id
     if not ctx.triggered[0]["value"]:
-        return (no_update,) * 5
-    if quien == "btn-continuar" and sel:
-        plan = carga.planificar(sel)
-        return 1, {k: len(v) for k, v in plan.items()}, no_update, no_update, no_update
+        return (no_update,) * 6
+    if quien == "btn-continuar":
+        sel = list(sel or [])
+        escrita = (ruta_escrita or "").strip().strip('"')
+        if escrita:            # ruta escrita y no agregada: Continuar la agrega sola
+            if not os.path.exists(escrita):
+                return (no_update,) * 5 + (html.Div("Esa ruta no existe. Revisa que esté bien escrita.",
+                                                    className="aviso error"),)
+            if os.path.normpath(escrita) not in sel:
+                sel.append(os.path.normpath(escrita))
+        if not sel:
+            return (no_update,) * 6
+        try:
+            plan = carga.planificar(sel)
+        except OSError as e:
+            return (no_update, no_update, sel, no_update, no_update, html.Div(
+                f"No se pudo leer un archivo ({e.strerror or e}). Si la carpeta está en OneDrive, los PDF están "
+                "solo en la nube o OneDrive no está sincronizando: en el Explorador, clic derecho sobre la carpeta "
+                "› «Mantener siempre en este dispositivo», o copia las facturas a una carpeta local y vuelve a elegirla.",
+                className="aviso error"))
+        return 1, {k: len(v) for k, v in plan.items()}, sel, no_update, no_update, ""
     if quien == "btn-atras":
-        return 0, no_update, no_update, no_update, no_update
+        return 0, no_update, no_update, no_update, no_update, no_update
     if quien == "btn-procesar":
         usar_forzar = bool(forzar)
         if _lanzar("procesar", lambda prog: carga.procesar(sel, progreso=prog, forzar=usar_forzar)):
-            return 2, no_update, no_update, None, None
+            return 2, no_update, no_update, None, None, no_update
     if quien == "btn-nuevo":
-        return 0, None, [], None, None
-    return (no_update,) * 5
+        return 0, None, [], None, None, ""
+    return (no_update,) * 6
 
 
 @app.callback(Output("st-paso", "data", allow_duplicate=True), Output("st-res", "data", allow_duplicate=True),
