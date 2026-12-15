@@ -393,3 +393,18 @@ def test_epm_2026_formatos_por_servicio():
              "Total Acueducto\n$ 38.928,13\nTotal Energía\n$ 317.168,54\n")
     d = extraer_datos_epm(ambos, "ea.pdf")
     assert d["consumo_m3"] == 3 and d["consumo_kwh"] == 308 and d["dias_facturados"] == 32
+
+
+def test_epm_autogenerador_y_agua_con_lectura_anomala():
+    from src.processor.batch_epm import extraer_datos_epm
+    auto = ("Total Energía\n$ 6.217.626,68\nCálculo consumo y excedentes  del 01 feb al 28 feb (28 días)\n"
+            "Valores Facturados\nkWh    Costo\nValor ($)\nExc1 mar-26\n-1.487,280\n766,87\n$-1.140.550,41\n"
+            "Energía mar-26\n9.354,120\n766,87\n$7.173.394,00\n")
+    d = extraer_datos_epm(auto, "auto.pdf")
+    assert d["periodo_inicio"] == "01 feb" and d["dias_facturados"] == 28
+    assert d["consumo_kwh"] == 9354.12
+    agua = ("Total Acueducto\n$ 355.038,38\nPeriodo Facturado del 21 ago al 21 sep (32 días)\nconsumo\n0 m3\n403\n-\n331\n=\n"
+            "Valores Facturados\nm3\nx      Costo ($)\nConsumo oct-26\n45,500\n4.978,290\n$ 226.512,20\n")
+    assert extraer_datos_epm(agua, "agua.pdf")["consumo_m3"] == 45.5
+    vacia = "Total Energía\n$ 25,61\nPeriodo Facturado del 20 jun al 21 jul (32 días)\nconsumo\n 0kWh\n"
+    assert not extraer_datos_epm(vacia, "v.pdf").get("consumo_kwh")

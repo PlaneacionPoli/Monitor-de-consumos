@@ -75,6 +75,15 @@ def normalizar_periodo_epm(texto, anio=None, mes_carpeta=None):
     return ini, fin
 
 
+def _a_numero(texto):
+    """'1.311' -> 1311; '9.354,120' -> 9354.12; '45,50' -> 45.5 (formato colombiano). None si no es numero."""
+    try:
+        v = float(texto.strip().replace('.', '').replace(',', '.'))
+    except (ValueError, AttributeError):
+        return None
+    return int(v) if v == int(v) else v
+
+
 def extraer_datos_epm(texto, filename, anio=None):
     """Extrae campos estructurados de factura EPM (texto directo del PDF)"""
     data = {'archivo': filename}
@@ -82,30 +91,33 @@ def extraer_datos_epm(texto, filename, anio=None):
     m = re.search(r'Direcci.n prestaci.n servicio:\s*(.+?)(?:\n|$)', texto)
     if m: data['direccion'] = m.group(1).strip()
 
-    m = re.search(r'(?:Periodo Facturado|C.lculo Consumo)\s+del\s+(.+?)\s+al\s+(.+?)\s+\((\d+)\s+d.as\)', texto)
+    m = re.search(r'(?:Periodo Facturado|(?i:C.lculo consumo(?:\s+y\s+excedentes)?))\s+del\s+(.+?)\s+al\s+(.+?)\s+\((\d+)\s+d.as\)', texto)
     if m:
         data['periodo_inicio'] = m.group(1).strip()
         data['periodo_fin'] = m.group(2).strip()
         data['dias_facturados'] = int(m.group(3))
 
-    m = re.search(r'consumo\s*([\d\.]+)\s*kWh', texto, re.IGNORECASE)
-    if m:
-        try:
-            data['consumo_kwh'] = int(m.group(1).replace('.', ''))
-        except ValueError:
-            pass
-    if not data.get('consumo_kwh'):
+    # Consumo: primero el cuadro de lectura ("consumo 1.311kWh", "consumo 44 m3"); si falta o es 0 (lectura
+    # anomala, autogenerador con excedentes) se toma la cantidad cobrada en Valores Facturados.
+    m = re.search(r'consumo\s*([\d\.,]+)\s*kWh', texto, re.IGNORECASE)
+    kwh = _a_numero(m.group(1)) if m else None
+    if not kwh:
         # Formato alterno: bloque 'Consumos / Valor a pagar / Energia / 22 kwh'
         m = re.search(r'Energ.i?a\s*\n(\d+)\s*kwh', texto, re.IGNORECASE)
-        if m:
-            data['consumo_kwh'] = int(m.group(1))
+        kwh = _a_numero(m.group(1)) if m else None
+    if not kwh:
+        m = re.search(r'Energ.a\s+[a-z]{3}-\d{2}\s+([\d\.,]+)\s+[\d\.,]+\s+\$', texto, re.IGNORECASE)
+        kwh = _a_numero(m.group(1)) if m else None
+    if kwh:
+        data['consumo_kwh'] = kwh
 
-    m = re.search(r'consumo\s*([\d\.]+)\s*m(?:3|\u00b3)', texto, re.IGNORECASE)
-    if m:
-        try:
-            data['consumo_m3'] = int(m.group(1).replace('.', ''))
-        except ValueError:
-            pass
+    m = re.search(r'consumo\s*([\d\.,]+)\s*m(?:3|\u00b3)', texto, re.IGNORECASE)
+    m3 = _a_numero(m.group(1)) if m else None
+    if not m3:
+        m = re.search(r'Consumo\s+[a-z]{3}-\d{2}\s+([\d\.,]+)\s+[\d\.,]+\s+\$', texto, re.IGNORECASE)
+        m3 = _a_numero(m.group(1)) if m else None
+    if m3:
+        data['consumo_m3'] = m3
 
     def parse_valor(texto, etiqueta):
         m = re.search(rf'{etiqueta}\s+\$?\s*([\d.,\s]+?)(?:\n|$)', texto)
