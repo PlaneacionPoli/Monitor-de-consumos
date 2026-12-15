@@ -88,7 +88,7 @@ def extraer_datos_epm(texto, filename, anio=None):
         data['periodo_fin'] = m.group(2).strip()
         data['dias_facturados'] = int(m.group(3))
 
-    m = re.search(r'consumo\s+([\d\.]+)\s+kWh', texto)
+    m = re.search(r'consumo\s*([\d\.]+)\s*kWh', texto, re.IGNORECASE)
     if m:
         try:
             data['consumo_kwh'] = int(m.group(1).replace('.', ''))
@@ -100,7 +100,7 @@ def extraer_datos_epm(texto, filename, anio=None):
         if m:
             data['consumo_kwh'] = int(m.group(1))
 
-    m = re.search(r'consumo\s+([\d\.]+)\s+m3', texto)
+    m = re.search(r'consumo\s*([\d\.]+)\s*m(?:3|\u00b3)', texto, re.IGNORECASE)
     if m:
         try:
             data['consumo_m3'] = int(m.group(1).replace('.', ''))

@@ -374,3 +374,22 @@ def test_enel_escaneada_por_ocr():
     assert (d["periodo_inicio"], d["periodo_fin"]) == ("2026-02-13", "2026-03-13")
     assert d["consumo_kwh"] == 46170.0 and d["no_medidor"] == "10004512"
     assert d["valor_factura"] == 32336460.0
+
+
+def test_epm_2026_formatos_por_servicio():
+    """EPM 2026: consumo pegado a la unidad ('1.311kWh') y 'm³' con superindice; los servicios
+    que no vienen en la factura no generan total."""
+    from src.processor.batch_epm import extraer_datos_epm
+    solo_energia = ("Dirección prestación servicio: CR 73 CL 51 -97\nPeriodo Facturado del 22 jul al 20 ago (30 días)\n"
+                    "consumo\n1.311kWh\nTotal Energía\n$ 1.399.770,43\nTotal Aseo\n$88.156,17\n")
+    d = extraer_datos_epm(solo_energia, "e.pdf")
+    assert d["consumo_kwh"] == 1311 and d["total_energia"] == 1399770.43
+    assert not d.get("total_acueducto") and not d.get("consumo_m3")
+    solo_agua = ("Periodo Facturado del 22 jul al 20 ago (30 días)\nconsumo\n44 m³\nTotal Acueducto\n$ 343.837,22\n"
+                 "Total Alcantarillado\n$ 269.167,88\n")
+    d = extraer_datos_epm(solo_agua, "a.pdf")
+    assert d["consumo_m3"] == 44 and d["total_acueducto"] == 343837.22 and not d.get("total_energia")
+    ambos = ("Periodo Facturado del 19 jul al 19 ago (32 días)\nconsumo 3 m³\nconsumo 308kWh\n"
+             "Total Acueducto\n$ 38.928,13\nTotal Energía\n$ 317.168,54\n")
+    d = extraer_datos_epm(ambos, "ea.pdf")
+    assert d["consumo_m3"] == 3 and d["consumo_kwh"] == 308 and d["dias_facturados"] == 32
